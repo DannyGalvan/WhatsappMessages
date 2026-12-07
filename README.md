@@ -118,6 +118,82 @@ curl http://localhost:5238/api/v1/ApiKeys -H "X-API-KEY: <admin-key>"
 curl -X DELETE http://localhost:5238/api/v1/ApiKeys/{id} -H "X-API-KEY: <admin-key>"
 ```
 
+## Enviar plantillas
+
+`POST /api/v1/SendTemplateMessage` con el header `X-API-KEY`. El idioma es siempre `es_MX`.
+
+| Campo | Requerido | Descripcion |
+|---|---|---|
+| `number` | si | Numero destino, con codigo de pais. |
+| `templateName` | si | Nombre de la plantilla en el Administrador de WhatsApp. |
+| `parameters` | no | Variables de la plantilla (ver abajo). |
+| `flowToken` | no | Solo para plantillas con boton de Flow. Ver [Plantillas con boton de Flow](#plantillas-con-boton-de-flow). |
+
+Cada elemento de `parameters`:
+
+| Campo | Requerido | Descripcion |
+|---|---|---|
+| `component` | no | `"header"` (Titulo de la plantilla) o `"body"` (Texto). Si se omite se asume `"body"`. |
+| `type` | si | Tipo de variable, normalmente `"text"`. |
+| `parameterName` | si | Nombre de la variable sin llaves (`nombre` para `{{nombre}}`). |
+| `text` | si | Valor a sustituir. |
+
+Meta valida el numero de variables **por componente**: si la plantilla tiene una variable en el Titulo y se manda sin `"component": "header"`, cae en el body y Meta responde `(#132000) Number of parameters does not match the expected number of params`.
+
+Plantilla con variables solo en el Texto (como antes, `component` no hace falta):
+
+```json
+{
+  "number": "5215512345678",
+  "templateName": "compra_aprobada",
+  "parameters": [
+    { "type": "text", "parameterName": "nombre", "text": "Juan" }
+  ]
+}
+```
+
+Plantilla con variable en el Titulo y en el Texto:
+
+```json
+{
+  "number": "5215512345678",
+  "templateName": "asistencia_proyectos",
+  "parameters": [
+    { "component": "header", "type": "text", "parameterName": "proyecto", "text": "CEMPRO" },
+    { "component": "body", "type": "text", "parameterName": "nombre_persona", "text": "Juan Mendez" }
+  ]
+}
+```
+
+### Plantillas con boton de Flow
+
+Si la plantilla tiene un boton "Completar proceso" (Flow), se puede mandar `flowToken`. Meta lo devuelve en el webhook cuando el usuario completa el flujo, y sirve para saber a que envio corresponde cada respuesta.
+
+```json
+{
+  "number": "5215512345678",
+  "templateName": "asistencia_proyectos",
+  "flowToken": "asistencia-cempro-001",
+  "parameters": [
+    { "component": "header", "type": "text", "parameterName": "proyecto", "text": "CEMPRO" },
+    { "component": "body", "type": "text", "parameterName": "nombre_persona", "text": "Juan Mendez" }
+  ]
+}
+```
+
+Con `flowToken` se agrega al mensaje el componente:
+
+```json
+{ "type": "button", "sub_type": "flow", "index": "0",
+  "parameters": [ { "type": "action", "action": { "flow_token": "asistencia-cempro-001" } } ] }
+```
+
+Notas:
+
+- El boton va en `index` 0: se asume que el boton de Flow es el primero de la plantilla.
+- La libreria `WhatsappBusiness.CloudApi` no modela variables de texto y `action` en el mismo mensaje, asi que los envios con `flowToken` no pasan por ella: `FlowTemplatePayloadFactory` arma el JSON y `WhatsAppMessagesApi` lo manda directo a `graph.facebook.com/{version}/{phone-number-id}/messages`, con el `AccessToken` vigente en BD. Si Meta responde con error, el `data` de la respuesta trae el `error.message` de Meta.
+- Sin `flowToken` el envio sigue por la libreria, igual que antes.
+
 ## Rotacion de credenciales
 
 El `AccessToken` de WhatsApp vive en la tabla `WhatsAppAccessTokens` (no en config), porque Meta lo puede expirar o revocar. Se rota sin redeploy:
@@ -130,7 +206,7 @@ curl -X PUT http://localhost:5238/api/v1/WhatsAppAccessToken \
 
 ## Resiliencia del cliente HTTP hacia WhatsApp
 
-El `HttpClient` tipado que usa `WhatsappBusiness.CloudApi` se reconfigura en `Configurations/Extensions/ServicesGroup.cs` para que una caida del API de Meta no deje solicitudes colgadas indefinidamente:
+Los dos `HttpClient` tipados hacia Meta (el de `WhatsappBusiness.CloudApi` y `WhatsAppMessagesApi`, usado para plantillas con boton de Flow) comparten la misma configuracion, definida en `AddWhatsAppResilience` (`Configurations/Extensions/WhatsAppCloudApiServiceExtensions.cs`), para que una caida del API de Meta no deje solicitudes colgadas indefinidamente:
 
 - **Timeout de 30s** por request (la libreria trae 10 minutos por default).
 - **Timeout de Polly de 20s** por intento, para cortar antes de llegar al techo del `HttpClient`.
@@ -206,8 +282,8 @@ WhatsappSendMessages/
       PersistenceServiceExtensions     DbContext + interceptor de auditoria
       ApiKeyAuthenticationServiceExtensions  IMemoryCache, IApiKeyService, scheme, policy admin
       SerilogServiceExtensions        Serilog desde appsettings
-      WhatsAppCloudApiServiceExtensions  libreria Meta + HttpClient + IWhatsAppCloudApiConfigProvider
-      TemplateServiceExtensions        factory + recorder + sender
+      WhatsAppCloudApiServiceExtensions  libreria Meta + HttpClients + IWhatsAppCloudApiConfigProvider
+      TemplateServiceExtensions        factories + recorder + sender
       StartupServiceExtensions         IStartupInitializer
       SwaggerServiceExtensions         AddSwaggerGen con toggle Enabled
       OptionsServiceExtensions         bind a IOptions<>
@@ -226,11 +302,12 @@ WhatsappSendMessages/
   Migrations/                            Migraciones EF Core
   Services/                              ApiKeyService, WhatsAppCloudApiConfigProvider
     Auditing/                            IClock, ICurrentActorProvider
-    Templates/                           factory + recorder + sender
+    Templates/                           factories (texto y Flow) + recorder + sender
+    WhatsAppApi/                         WhatsAppMessagesApi: POST directo al Graph API
   Startup/                               IStartupInitializer + implementaciones
 
 WhatsappSendMessages.Tests/            xUnit + Mvc.Testing + EF.Sqlite (contract) + EF.InMemory (unit)
-  Infrastructure/                       CustomWebApplicationFactory + FakeWhatsAppBusinessClient
+  Infrastructure/                       CustomWebApplicationFactory + FakeWhatsAppBusinessClient + FakeWhatsAppMessagesApi
   Contracts/                             golden-JSON de cada endpoint
-  Unit/                                  AuditSaveChangesInterceptor, factory
+  Unit/                                  AuditSaveChangesInterceptor, factories, WhatsAppMessagesApi
 ```

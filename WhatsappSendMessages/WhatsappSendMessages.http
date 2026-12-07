@@ -21,6 +21,23 @@ Content-Type: application/json
 
 ###
 
+### Enviar plantilla con variable en Titulo y boton de Flow
+POST {{host}}/api/v1/SendTemplateMessage
+X-API-KEY: {{apiKey}}
+Content-Type: application/json
+
+{
+  "number": "5215512345678",
+  "templateName": "asistencia_proyectos",
+  "flowToken": "asistencia-cempro-001",
+  "parameters": [
+    { "component": "header", "type": "text", "parameterName": "proyecto", "text": "CEMPRO" },
+    { "component": "body", "type": "text", "parameterName": "nombre_persona", "text": "Juan Mendez" }
+  ]
+}
+
+###
+
 ### Listar API keys (requiere admin)
 GET {{host}}/api/v1/ApiKeys
 X-API-KEY: {{apiKey}}

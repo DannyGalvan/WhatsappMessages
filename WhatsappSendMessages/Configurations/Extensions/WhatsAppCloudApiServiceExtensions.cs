@@ -4,6 +4,7 @@ using WhatsappBusiness.CloudApi.Configurations;
 using WhatsappBusiness.CloudApi.Extensions;
 using WhatsappBusiness.CloudApi.Interfaces;
 using WhatsappSendMessages.Services;
+using WhatsappSendMessages.Services.WhatsAppApi;
 
 namespace WhatsappSendMessages.Configurations.Extensions
 {
@@ -22,15 +23,29 @@ namespace WhatsappSendMessages.Configurations.Extensions
 
             services.AddScoped<IWhatsAppCloudApiConfigProvider, WhatsAppCloudApiConfigProvider>();
 
-            // La libreria registra el HttpClient tipado con Timeout de 10 minutos y sin
-            // circuit breaker. Bajo un caida/lentitud del API de WhatsApp eso deja las
-            // solicitudes colgadas reteniendo conexiones en vez de fallar rapido, causando
-            // que se acumulen en produccion. Se reconfigura aqui (las opciones de un mismo
-            // typed client se acumulan entre llamadas a AddHttpClient).
-            services.AddHttpClient<IWhatsAppBusinessClient, WhatsappBusiness.CloudApi.WhatsAppBusinessClient>(client =>
+            // Las opciones de un mismo typed client se acumulan entre llamadas a
+            // AddHttpClient, asi que esto reconfigura el cliente que registro la libreria.
+            services.AddHttpClient<IWhatsAppBusinessClient, WhatsappBusiness.CloudApi.WhatsAppBusinessClient>()
+                .AddWhatsAppResilience();
+
+            // Cliente propio para payloads que la libreria no modela (plantillas con boton de Flow).
+            services.AddHttpClient<IWhatsAppMessagesApi, WhatsAppMessagesApi>(client =>
                 {
-                    client.Timeout = TimeSpan.FromSeconds(30);
+                    client.BaseAddress = WhatsAppMessagesApi.GraphApiBaseAddress;
                 })
+                .AddWhatsAppResilience();
+
+            return services;
+        }
+
+        // La libreria registra el HttpClient tipado con Timeout de 10 minutos y sin
+        // circuit breaker. Bajo un caida/lentitud del API de WhatsApp eso deja las
+        // solicitudes colgadas reteniendo conexiones en vez de fallar rapido, causando
+        // que se acumulen en produccion.
+        private static IHttpClientBuilder AddWhatsAppResilience(this IHttpClientBuilder builder)
+        {
+            return builder
+                .ConfigureHttpClient(client => client.Timeout = TimeSpan.FromSeconds(30))
                 .AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(20)))
                 .AddPolicyHandler(HttpPolicyExtensions
                     .HandleTransientHttpError()
@@ -45,8 +60,6 @@ namespace WhatsappSendMessages.Configurations.Extensions
                     UseProxy = false,
                     AutomaticDecompression = System.Net.DecompressionMethods.GZip | System.Net.DecompressionMethods.Deflate
                 });
-
-            return services;
         }
     }
 }

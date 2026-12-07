@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using WhatsappBusiness.CloudApi.Interfaces;
 using WhatsappSendMessages.Context;
 using WhatsappSendMessages.Services;
+using WhatsappSendMessages.Services.WhatsAppApi;
 
 namespace WhatsappSendMessages.Tests.Infrastructure;
 
@@ -31,6 +32,9 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
 
     /// <summary>Mismo fake visto como IWhatsAppBusinessClient para DI.</summary>
     public IWhatsAppBusinessClient FakeClient => (IWhatsAppBusinessClient)Fake;
+
+    /// <summary>Fake del cliente propio usado para plantillas con boton de Flow.</summary>
+    public FakeWhatsAppMessagesApi FakeMessagesApi { get; } = new();
 
     static CustomWebApplicationFactory()
     {
@@ -85,6 +89,8 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
             // Quita el HttpClient tipado que registra la libreria y el cliente real
             services.RemoveAll<IWhatsAppBusinessClient>();
             services.AddSingleton(FakeClient);
+            services.RemoveAll<IWhatsAppMessagesApi>();
+            services.AddSingleton<IWhatsAppMessagesApi>(FakeMessagesApi);
 
             // Reemplaza el DbContext por uno SQLite in-memory. Hay que limpiar
             // TODAS las piezas que registro AddDbContext<WhatsappMessagesContext>
@@ -117,6 +123,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         // IClassFixture; sin esto, un test que setea NextException contamina
         // al siguiente.
         Fake.Reset();
+        FakeMessagesApi.Reset();
 
         if (_seed is not null) return _seed;
         await _seedGate.WaitAsync();

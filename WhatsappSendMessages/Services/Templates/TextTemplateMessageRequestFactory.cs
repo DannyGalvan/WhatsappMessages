@@ -6,6 +6,8 @@ namespace WhatsappSendMessages.Services.Templates
 {
     public class TextTemplateMessageRequestFactory : ITextTemplateMessageRequestFactory
     {
+        private const string DefaultComponent = "body";
+
         public TextTemplateMessageRequest Create(TemplateRequest request)
         {
             var textTemplateMessage = new TextTemplateMessageRequest
@@ -23,25 +25,23 @@ namespace WhatsappSendMessages.Services.Templates
 
             if (request.Parameters != null)
             {
-                textTemplateMessage.Template.Components = new List<TextMessageComponent>();
-
-                TextMessageComponent textMessageComponent = new TextMessageComponent
-                {
-                    Parameters = [],
-                    Type = "body"
-                };
-
-                foreach (var parameter in request.Parameters)
-                {
-                    textMessageComponent.Parameters.Add(new TextMessageParameter
+                // Meta valida el numero de parametros por componente: las variables
+                // del Titulo van en "header" y las del Texto en "body".
+                textTemplateMessage.Template.Components = request.Parameters
+                    .GroupBy(p => string.IsNullOrWhiteSpace(p.Component)
+                        ? DefaultComponent
+                        : p.Component.Trim().ToLowerInvariant())
+                    .Select(group => new TextMessageComponent
                     {
-                        ParameterName = parameter.ParameterName,
-                        Type = parameter.Type,
-                        Text = parameter.Text ?? ""
-                    });
-                }
-
-                textTemplateMessage.Template.Components.Add(textMessageComponent);
+                        Type = group.Key,
+                        Parameters = group.Select(parameter => new TextMessageParameter
+                        {
+                            ParameterName = parameter.ParameterName,
+                            Type = parameter.Type,
+                            Text = parameter.Text ?? ""
+                        }).ToList()
+                    })
+                    .ToList();
             }
 
             return textTemplateMessage;

@@ -68,4 +68,27 @@ public class TextTemplateMessageRequestFactoryTests
         var p = result.Template.Components![0].Parameters[0];
         Assert.Equal("", p.Text);
     }
+
+    [Fact]
+    public void ConComponenteHeader_SeparaHeaderYBody()
+    {
+        var req = new TemplateRequest
+        {
+            Number = "5215512345678",
+            TemplateName = "asistencia_proyectos",
+            Parameters = new List<TemplateParameter>
+            {
+                new() { Component = "header", Type = "text", ParameterName = "proyecto", Text = "CEMPRO" },
+                new() { Component = "BODY", Type = "text", ParameterName = "nombre_persona", Text = "Juan" }
+            }
+        };
+
+        var result = _sut.Create(req);
+
+        Assert.Equal(2, result.Template.Components!.Count);
+        var header = Assert.Single(result.Template.Components, c => c.Type == "header");
+        Assert.Equal("proyecto", Assert.Single(header.Parameters).ParameterName);
+        var body = Assert.Single(result.Template.Components, c => c.Type == "body");
+        Assert.Equal("nombre_persona", Assert.Single(body.Parameters).ParameterName);
+    }
 }

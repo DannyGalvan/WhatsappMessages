@@ -167,4 +167,32 @@ public class SendTemplateMessageContractTests : IClassFixture<CustomWebApplicati
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.True(_factory.Fake.SendTextMessageTemplateCallCount > 0);
     }
+
+    [Fact]
+    public async Task ConFlowToken_EnviaPorClientePropio_ConHeaderBodyYBotonFlow()
+    {
+        var client = await CreateClientAsync();
+
+        var response = await client.PostAsJsonAsync("/api/v1/SendTemplateMessage", new
+        {
+            number = "5215512345678",
+            templateName = "asistencia_proyectos",
+            flowToken = "asistencia-123",
+            parameters = new[]
+            {
+                new { component = "header", type = "text", parameterName = "proyecto", text = "CEMPRO" },
+                new { component = "body", type = "text", parameterName = "nombre_persona", text = "Juan" }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(0, _factory.Fake.SendTextMessageTemplateCallCount);
+        Assert.Equal(1, _factory.FakeMessagesApi.CallCount);
+
+        var components = _factory.FakeMessagesApi.LastPayload!["template"]!["components"]!.AsArray();
+        Assert.Equal(new[] { "header", "body", "button" },
+            components.Select(c => c!["type"]!.GetValue<string>()).ToArray());
+        Assert.Equal("asistencia-123",
+            components[2]!["parameters"]![0]!["action"]!["flow_token"]!.GetValue<string>());
+    }
 }

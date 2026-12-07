@@ -71,7 +71,7 @@ dotnet tool restore
 dotnet ef database update
 ```
 
-Esto crea el esquema completo (`MessagesTemplate`, `ApiKeys`, `WhatsAppAccessTokens`, `Logs`) contra la connection string configurada.
+Esto crea el esquema completo (`MessagesTemplate`, `ApiKeys`, `WhatsAppAccessTokens`, `FlowResponses`, `FlowResponseAnswers`, `Logs`) contra la connection string configurada.
 
 ## Ejecutar
 
@@ -88,6 +88,8 @@ Los endpoints de negocio requieren el header `X-API-KEY`. El modelo es opt-in po
 
 - `POST /api/v1/SendTemplateMessage` - requiere cualquier API key valida.
 - `GET /api/v1/WebHookMessages` - publico (se verifica solo con el `hub.verify_token` de Meta).
+- `POST /api/v1/WebHookMessages` - publico; si `WhatsAppWebhook:AppSecret` esta configurado, exige la firma `X-Hub-Signature-256` de Meta.
+- `GET /api/v1/FlowResponses` y `GET /api/v1/FlowResponses/{id}` - requieren cualquier API key valida.
 - `/swagger*` - publico.
 - `GET|POST|DELETE /api/v1/ApiKeys` y `PUT /api/v1/WhatsAppAccessToken` - requieren una API key con `IsAdmin = true`.
 
@@ -194,6 +196,64 @@ Notas:
 - La libreria `WhatsappBusiness.CloudApi` no modela variables de texto y `action` en el mismo mensaje, asi que los envios con `flowToken` no pasan por ella: `FlowTemplatePayloadFactory` arma el JSON y `WhatsAppMessagesApi` lo manda directo a `graph.facebook.com/{version}/{phone-number-id}/messages`, con el `AccessToken` vigente en BD. Si Meta responde con error, el `data` de la respuesta trae el `error.message` de Meta.
 - Sin `flowToken` el envio sigue por la libreria, igual que antes.
 
+## Respuestas de formularios (Flows)
+
+Cuando el usuario completa el formulario de una plantilla con boton de Flow, Meta manda un evento a `POST /api/v1/WebHookMessages` (mensaje `interactive` de tipo `nfm_reply`). La API lo guarda y lo deja disponible para consulta.
+
+Configuracion en Meta: en la app, seccion WhatsApp > Configuracion, la URL del webhook es `https://<host>/api/v1/WebHookMessages` y hay que suscribir el campo `messages`.
+
+### Que se guarda
+
+- `FlowResponses`: una fila por respuesta. `MessageId` (wamid de la respuesta, unico), `ContextMessageId` (wamid de la plantilla enviada), `MessagesTemplateId` (FK a `MessagesTemplate` si el envio salio de esta API), `FlowToken`, `WaId`, `ContactName`, `ReceivedAt` (UTC), `ResponseJson` (el JSON original de Meta) y columnas de auditoria.
+- `FlowResponseAnswers`: una fila por campo del formulario (`FieldName`, `Value`). Los valores que no son texto (numeros, listas de checkboxes, etc.) se guardan como JSON, p. ej. `["lunes","martes"]`. El `flow_token` no se repite aqui: va en `FlowResponses.FlowToken`.
+
+Comportamiento del webhook:
+
+- Responde 200 a cualquier evento valido, aunque no sea una respuesta de Flow (statuses, mensajes de texto), para que Meta no reintente. Esos eventos no se procesan.
+- Es idempotente: si Meta reenvia el mismo evento, no se duplica (indice unico sobre `MessageId`).
+- 400 si el body no es JSON; 401 si la firma no es valida (solo con `AppSecret` configurado).
+
+### Consultar respuestas
+
+`GET /api/v1/FlowResponses` con el header `X-API-KEY`. Filtros opcionales por query string:
+
+| Parametro | Descripcion |
+|---|---|
+| `templateName` | Nombre de la plantilla enviada. |
+| `waId` | Numero del usuario que respondio. |
+| `flowToken` | El `flowToken` mandado al enviar la plantilla. |
+| `from`, `to` | Rango sobre `ReceivedAt` (UTC, ISO 8601). |
+| `page`, `pageSize` | Paginacion. Default 1 y 50; `pageSize` maximo 200. |
+
+Ordenado de la respuesta mas reciente a la mas antigua.
+
+```json
+{
+  "success": true,
+  "message": "",
+  "data": {
+    "items": [
+      {
+        "id": 1,
+        "messageId": "wamid.HBgM...",
+        "contextMessageId": "wamid.HBgL...",
+        "templateName": "asistencia_proyectos",
+        "flowToken": "asistencia-cempro-001",
+        "waId": "50251995142",
+        "contactName": "Juan Mendez",
+        "receivedAt": "2026-12-07T15:30:00",
+        "answers": { "asistira": "si", "acompanantes": "2" }
+      }
+    ],
+    "page": 1,
+    "pageSize": 50,
+    "totalCount": 1
+  }
+}
+```
+
+`GET /api/v1/FlowResponses/{id}` devuelve un solo elemento con la misma forma (404 si no existe).
+
 ## Rotacion de credenciales
 
 El `AccessToken` de WhatsApp vive en la tabla `WhatsAppAccessTokens` (no en config), porque Meta lo puede expirar o revocar. Se rota sin redeploy:
@@ -222,7 +282,7 @@ El provider se registra con `dispose: true` para que el sink de `MSSqlServer` ha
 
 ## Auditoria
 
-`MessagesTemplate`, `ApiKeys` y `WhatsAppAccessTokens` exponen cuatro columnas de auditoria que se llenan automaticamente al guardar cambios:
+`MessagesTemplate`, `ApiKeys`, `WhatsAppAccessTokens` y `FlowResponses` exponen cuatro columnas de auditoria que se llenan automaticamente al guardar cambios:
 
 - `CreatedAt` / `CreatedBy` - sellados al insertar.
 - `UpdatedAt` / `UpdatedBy` - se refrescan en cada update. `Created*` se protege contra escritura accidental via `IsModified = false` en el `AuditSaveChangesInterceptor`.
@@ -240,12 +300,13 @@ Ademas de las secciones obligatorias, `appsettings.{Environment}.json` admite:
 ```json
 {
   "Swagger": { "Enabled": false },
-  "WhatsAppWebhook": { "VerifyToken": "el-que-meta-manda" }
+  "WhatsAppWebhook": { "VerifyToken": "el-que-meta-manda", "AppSecret": "app-secret-de-meta" }
 }
 ```
 
 - `Swagger:Enabled` (default `true`): si se pone `false`, ni `UseSwagger()` ni `UseSwaggerUI()` se registran, y `/swagger/v1/swagger.json` devuelve 404.
 - `WhatsAppWebhook:VerifyToken` (default `"12345"`): el token que Meta manda en `hub.verify_token` al suscribir el webhook. Movilo a `appsettings.Production.json` para no recompilar cuando Meta pida rotarlo.
+- `WhatsAppWebhook:AppSecret` (default vacio): App Secret de la app de Meta (Configuracion de la app > Basica). Si se configura, cada `POST` al webhook debe traer `X-Hub-Signature-256` valido o se responde 401. **Recomendado en produccion**: sin el, cualquiera que conozca la URL puede insertar respuestas falsas.
 
 ## Despliegue
 
@@ -284,6 +345,7 @@ WhatsappSendMessages/
       SerilogServiceExtensions        Serilog desde appsettings
       WhatsAppCloudApiServiceExtensions  libreria Meta + HttpClients + IWhatsAppCloudApiConfigProvider
       TemplateServiceExtensions        factories + recorder + sender
+      FlowResponseServiceExtensions    webhook (firma, parser, recorder) + consulta de respuestas
       StartupServiceExtensions         IStartupInitializer
       SwaggerServiceExtensions         AddSwaggerGen con toggle Enabled
       OptionsServiceExtensions         bind a IOptions<>
@@ -304,10 +366,12 @@ WhatsappSendMessages/
     Auditing/                            IClock, ICurrentActorProvider
     Templates/                           factories (texto y Flow) + recorder + sender
     WhatsAppApi/                         WhatsAppMessagesApi: POST directo al Graph API
+    Webhooks/                            firma X-Hub-Signature-256, parser de nfm_reply, recorder de FlowResponses
+    FlowResponses/                       consulta paginada de respuestas de Flows
   Startup/                               IStartupInitializer + implementaciones
 
 WhatsappSendMessages.Tests/            xUnit + Mvc.Testing + EF.Sqlite (contract) + EF.InMemory (unit)
   Infrastructure/                       CustomWebApplicationFactory + FakeWhatsAppBusinessClient + FakeWhatsAppMessagesApi
   Contracts/                             golden-JSON de cada endpoint
-  Unit/                                  AuditSaveChangesInterceptor, factories, WhatsAppMessagesApi
+  Unit/                                  AuditSaveChangesInterceptor, factories, WhatsAppMessagesApi, parser y firma del webhook
 ```

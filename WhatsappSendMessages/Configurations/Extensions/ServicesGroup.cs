@@ -12,6 +12,7 @@ namespace WhatsappSendMessages.Configurations.Extensions
             services.AddSerilogLogging(config);
             services.AddWhatsAppCloudApi(config);
             services.AddTemplateServices();
+            services.AddFlowResponseServices();
             services.AddStartupInitializers();
             services.AddConfigOptions(config);
 

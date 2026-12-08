@@ -38,6 +38,18 @@ Content-Type: application/json
 
 ###
 
+### Consultar respuestas de Flows (filtros opcionales)
+GET {{host}}/api/v1/FlowResponses?templateName=asistencia_proyectos&page=1&pageSize=50
+X-API-KEY: {{apiKey}}
+
+###
+
+### Consultar una respuesta de Flow por id
+GET {{host}}/api/v1/FlowResponses/1
+X-API-KEY: {{apiKey}}
+
+###
+
 ### Listar API keys (requiere admin)
 GET {{host}}/api/v1/ApiKeys
 X-API-KEY: {{apiKey}}

@@ -22,6 +22,8 @@ namespace WhatsappSendMessages.Context
         public DbSet<MessagesTemplate> MessagesTemplate { get; set; }
         public DbSet<ApiKey> ApiKeys { get; set; }
         public DbSet<WhatsAppAccessToken> WhatsAppAccessTokens { get; set; }
+        public DbSet<FlowResponse> FlowResponses { get; set; }
+        public DbSet<FlowResponseAnswer> FlowResponseAnswers { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {

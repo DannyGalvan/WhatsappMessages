@@ -76,6 +76,104 @@ namespace WhatsappSendMessages.Migrations
                     b.ToTable("ApiKeys");
                 });
 
+            modelBuilder.Entity("WhatsappSendMessages.Entities.FlowResponse", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("ContactName")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("ContextMessageId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("FlowToken")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("MessageId")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<long?>("MessagesTemplateId")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ResponseJson")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<string>("WaId")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlowToken");
+
+                    b.HasIndex("MessageId")
+                        .IsUnique();
+
+                    b.HasIndex("MessagesTemplateId");
+
+                    b.HasIndex("WaId");
+
+                    b.ToTable("FlowResponses");
+                });
+
+            modelBuilder.Entity("WhatsappSendMessages.Entities.FlowResponseAnswer", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("FieldName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<long>("FlowResponseId")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Value")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FlowResponseId");
+
+                    b.ToTable("FlowResponseAnswers");
+                });
+
             modelBuilder.Entity("WhatsappSendMessages.Entities.MessagesTemplate", b =>
                 {
                     b.Property<long>("Id")
@@ -167,6 +265,30 @@ namespace WhatsappSendMessages.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("WhatsAppAccessTokens");
+                });
+
+            modelBuilder.Entity("WhatsappSendMessages.Entities.FlowResponse", b =>
+                {
+                    b.HasOne("WhatsappSendMessages.Entities.MessagesTemplate", "MessagesTemplate")
+                        .WithMany()
+                        .HasForeignKey("MessagesTemplateId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("MessagesTemplate");
+                });
+
+            modelBuilder.Entity("WhatsappSendMessages.Entities.FlowResponseAnswer", b =>
+                {
+                    b.HasOne("WhatsappSendMessages.Entities.FlowResponse", null)
+                        .WithMany("Answers")
+                        .HasForeignKey("FlowResponseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("WhatsappSendMessages.Entities.FlowResponse", b =>
+                {
+                    b.Navigation("Answers");
                 });
 #pragma warning restore 612, 618
         }

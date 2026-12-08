@@ -10,5 +10,11 @@ namespace WhatsappSendMessages.Configurations.Options
         public const string DefaultVerifyToken = "12345";
 
         public string VerifyToken { get; set; } = DefaultVerifyToken;
+
+        /// <summary>
+        /// App Secret de la app de Meta. Si se configura, cada POST del webhook debe traer
+        /// un X-Hub-Signature-256 valido; si esta vacio no se valida la firma.
+        /// </summary>
+        public string? AppSecret { get; set; }
     }
 }
